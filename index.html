@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#070b12" />
+    <meta
+      name="description"
+      content="NusaSol is a free, read-only Solana Devnet explorer and EVM-to-Solana learning companion. Live public RPC, no API keys."
+    />
+    <title>NusaSol — Solana Devnet Explorer</title>
+    <meta property="og:title" content="NusaSol" />
+    <meta property="og:image" content="/og.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Outfit:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div class="brand">
+          <img class="logo" src="/favicon.svg" width="40" height="40" alt="" />
+          <div>
+            <p class="eyebrow">Read-only · Devnet · No API keys</p>
+            <h1>NusaSol</h1>
+            <p class="tagline">Solana Devnet explorer for builders coming from EVM</p>
+          </div>
+        </div>
+        <div class="cluster-pill" title="This app only reads Solana Devnet">DEVNET</div>
+      </header>
+
+      <section class="pulse" aria-live="polite">
+        <div class="pulse-head">
+          <div class="pulse-status">
+            <span id="pulse-dot" class="dot idle"></span>
+            <span id="pulse-label">Connecting to Devnet RPC…</span>
+          </div>
+          <button id="pulse-refresh" class="btn ghost" type="button">Refresh</button>
+        </div>
+        <div class="pulse-grid">
+          <div>
+            <span class="k">Slot</span>
+            <strong id="pulse-slot">—</strong>
+          </div>
+          <div>
+            <span class="k">Epoch</span>
+            <strong id="pulse-epoch">—</strong>
+          </div>
+          <div>
+            <span class="k">Epoch progress</span>
+            <strong id="pulse-progress">—</strong>
+            <div class="bar" aria-hidden="true"><span id="pulse-bar"></span></div>
+          </div>
+          <div>
+            <span class="k">RPC latency</span>
+            <strong id="pulse-latency">—</strong>
+          </div>
+        </div>
+        <p id="pulse-error" class="banner error hidden"></p>
+      </section>
+
+      <nav class="tabs" role="tablist" aria-label="NusaSol sections">
+        <button id="tab-lookup" class="tab active" role="tab" aria-selected="true" aria-controls="panel-lookup" type="button">
+          Lookup
+        </button>
+        <button id="tab-guide" class="tab" role="tab" aria-selected="false" aria-controls="panel-guide" type="button">
+          EVM → Solana
+        </button>
+      </nav>
+
+      <main>
+        <section id="panel-lookup" class="panel" role="tabpanel" aria-labelledby="tab-lookup">
+          <form id="lookup-form" class="search" autocomplete="off">
+            <label for="query">Wallet, mint, or program ID</label>
+            <div class="search-row">
+              <input
+                id="query"
+                name="query"
+                type="text"
+                inputmode="text"
+                spellcheck="false"
+                autocapitalize="off"
+                placeholder="Paste a Base58 Devnet address"
+              />
+              <button class="btn primary" type="submit">Inspect</button>
+            </div>
+          </form>
+
+          <div class="chips" aria-label="One-tap Devnet presets">
+            <button class="chip" type="button" data-address="So11111111111111111111111111111111111111112">
+              Wrapped SOL
+            </button>
+            <button class="chip" type="button" data-address="TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA">
+              Token Program
+            </button>
+            <button class="chip" type="button" data-address="4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU">
+              Devnet USDC
+            </button>
+            <button class="chip" type="button" data-address="11111111111111111111111111111111">
+              System Program
+            </button>
+          </div>
+
+          <p id="lookup-status" class="banner hidden"></p>
+          <div id="result" class="result" hidden></div>
+        </section>
+
+        <section id="panel-guide" class="panel hidden" role="tabpanel" aria-labelledby="tab-guide">
+          <article class="guide">
+            <h2>Coming from GIWA Sepolia?</h2>
+            <p class="lede">
+              NusaPump lives on an EVM testnet. Solana Devnet keeps the same “try it for free” idea, with a different account model.
+              Use this card while you record or debug.
+            </p>
+
+            <div class="compare">
+              <div class="compare-card">
+                <h3>Addresses</h3>
+                <p><span>EVM</span> <code>0x</code> + 40 hex characters</p>
+                <p><span>Solana</span> Base58 public key, usually 32–44 characters</p>
+                <p class="hint">A Solana address never starts with <code>0x</code>. Paste the Base58 string as-is.</p>
+              </div>
+              <div class="compare-card">
+                <h3>Native units</h3>
+                <p><span>EVM</span> 1 ETH = 10<sup>18</sup> wei</p>
+                <p><span>Solana</span> 1 SOL = 10<sup>9</sup> lamports</p>
+                <p class="hint">Wallets show SOL. RPC balances arrive as integer lamports.</p>
+              </div>
+              <div class="compare-card">
+                <h3>Tokens</h3>
+                <p><span>EVM</span> One ERC-20 contract holds every balance</p>
+                <p><span>Solana</span> SPL Mint + one Associated Token Account per wallet</p>
+                <p class="hint">The mint is the token ID. The ATA is the wallet’s pocket for that mint.</p>
+              </div>
+              <div class="compare-card">
+                <h3>Execution</h3>
+                <p><span>EVM</span> Blocks, gas, and RPC gas estimates</p>
+                <p><span>Solana</span> Slots / epochs, compute units, rent-exempt accounts</p>
+                <p class="hint">Accounts pay rent in lamports to stay alive. Programs are executable accounts; state lives in other accounts.</p>
+              </div>
+            </div>
+
+            <div class="tips">
+              <h3>Practical swaps</h3>
+              <ul>
+                <li><strong>Contract address</strong> → program ID. Inspect Token Program or System Program with the chips above.</li>
+                <li><strong>tx hash</strong> → transaction signature. Open it on Solana Explorer with <code>?cluster=devnet</code>.</li>
+                <li><strong>eth_getBalance</strong> → <code>getAccountInfo</code> / lamports. This app does that lookup for you.</li>
+                <li><strong>ERC-20 decimals</strong> → mint decimals. Devnet USDC uses 6, wrapped SOL uses 9.</li>
+              </ul>
+            </div>
+          </article>
+        </section>
+      </main>
+
+      <footer>
+        Public RPC <code>https://api.devnet.solana.com</code> · Explorer links open Devnet · Nothing is signed or sent
+      </footer>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
