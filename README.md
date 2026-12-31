@@ -17,6 +17,7 @@ That endpoint is free, CORS-enabled, and requires no key. NusaSol uses it for:
 - **Devnet Pulse:** `getSlot` and `getEpochInfo`, plus the measured round-trip latency in milliseconds
 - **Account lookup:** `getAccountInfo` with `jsonParsed` encoding
 - **Recent activity:** `getSignaturesForAddress` (latest 8)
+- **Transaction details:** `getTransaction` with `jsonParsed` encoding and `maxSupportedTransactionVersion: 0`, fetched only after **Show details** is opened
 - **Wallet token accounts:** parsed SPL token accounts for the Token Program and Token-2022
 
 Requests retry on network errors, HTTP 5xx, and HTTP 429 rate limits. The Pulse bar and lookup panel report those real statuses. Slot, balance, supply, and latency stay blank until a successful RPC reply arrives.
@@ -63,11 +64,21 @@ NusaSol tries `getParsedTokenAccountsByOwner` first. If the public RPC says the 
 - One-tap lookup for a Base58 wallet, SPL mint, or program ID
 - Account type, SOL balance in SOL and lamports, owner program, executable flag, data size
 - SPL mint details: decimals, live supply, mint authority, freeze authority
-- Wallet details: SPL token accounts and the latest 8 Devnet signatures, with Explorer links
+- Wallet details: SPL token accounts with readable names for known Devnet mints, plus the latest 8 Devnet signatures, with Explorer links
+- Transaction details, loaded on demand: SOL change for the inspected wallet, token balance changes split into this wallet vs other wallets, fee, and fee payer
 - An **EVM → Solana** cheat sheet for addresses, units, tokens, and execution
+
+Known token labels:
+
+- Wrapped SOL `So11111111111111111111111111111111111111112`
+- Devnet USDC `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`
+- Any other mint is shown as **Unlisted token**, with the mint address still visible
+
+Fetched transaction details stay in memory for the rest of the page session, so reopening **Show details** does not call the public RPC again.
 
 ## Presets
 
+- Demo wallet `GVJJ7rdGiXr5xaYbRwRbjfaJL7fmwRygFi1H6aGqDveb`
 - Wrapped SOL mint `So11111111111111111111111111111111111111112`
 - Token Program `TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA`
 - Devnet USDC mint `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`

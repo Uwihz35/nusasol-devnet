@@ -141,4 +141,20 @@ export async function fetchRecentSignatures(address, onRetry) {
   return result || [];
 }
 
+export async function fetchTransaction(signature, onRetry) {
+  const { result } = await rpcCall(
+    "getTransaction",
+    [
+      signature,
+      {
+        encoding: "jsonParsed",
+        commitment: "confirmed",
+        maxSupportedTransactionVersion: 0,
+      },
+    ],
+    { onRetry },
+  );
+  return result;
+}
+
 export { RPC_URL, TOKEN_PROGRAM, TOKEN_2022_PROGRAM };

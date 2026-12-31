@@ -3,9 +3,12 @@ import {
   fetchAccount,
   fetchPulse,
   fetchRecentSignatures,
+  fetchTransaction,
   fetchWalletTokens,
   RpcError,
 } from "./rpc.js";
+import { mintLabel } from "./tokens.js";
+import { summarizeTransaction } from "./tx.js";
 
 const SYSTEM_PROGRAM = "11111111111111111111111111111111";
 const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
@@ -47,6 +50,8 @@ const els = {
 let pulseTimer = 0;
 let lookupBusy = false;
 let lastPulseOk = false;
+const txDetailCache = new Map();
+const txDetailInflight = new Map();
 
 function setBanner(el, text, kind = "") {
   if (!text) {
@@ -73,13 +78,32 @@ function formatSol(lamports) {
 }
 
 function formatUnits(raw, decimals) {
-  const digits = String(raw ?? "0");
+  const negative = String(raw ?? "0").startsWith("-");
+  const digits = String(raw ?? "0").replace(/^-/, "");
   const places = Number(decimals) || 0;
-  if (places === 0) return digits;
-  const padded = digits.padStart(places + 1, "0");
-  const whole = padded.slice(0, -places);
-  const frac = padded.slice(-places).replace(/0+$/, "");
-  return frac ? `${whole}.${frac}` : whole;
+  let formatted = digits;
+  if (places > 0) {
+    const padded = digits.padStart(places + 1, "0");
+    const whole = padded.slice(0, -places);
+    const frac = padded.slice(-places).replace(/0+$/, "");
+    formatted = frac ? `${whole}.${frac}` : whole;
+  }
+  return negative ? `-${formatted}` : formatted;
+}
+
+function formatSignedUnits(raw, decimals) {
+  const value = BigInt(raw ?? "0");
+  if (value > 0n) return `+${formatUnits(value.toString(), decimals)}`;
+  if (value < 0n) return `−${formatUnits((-value).toString(), decimals)}`;
+  return formatUnits("0", decimals);
+}
+
+function formatSignedSol(lamports) {
+  const value = Number(lamports) || 0;
+  const abs = formatSol(Math.abs(value));
+  if (value > 0) return `+${abs}`;
+  if (value < 0) return `−${abs}`;
+  return abs;
 }
 
 function shortAddr(value) {
@@ -234,6 +258,7 @@ function renderAccount(address, info, extras = {}) {
 
   if (mint) {
     facts.append(
+      kv("Token name", mintLabel(address)),
       kv("Decimals", String(mint.decimals)),
       kv("Live supply", `${formatUnits(mint.supply, mint.decimals)} · raw ${mint.supply}`),
       kv("Mint authority", mint.mintAuthority || "None (fixed supply)"),
@@ -243,6 +268,7 @@ function renderAccount(address, info, extras = {}) {
 
   if (tokenAccount) {
     facts.append(
+      kv("Token name", mintLabel(tokenAccount.mint)),
       kv("Token mint", tokenAccount.mint),
       kv("Token owner", tokenAccount.owner),
       kv(
@@ -265,7 +291,7 @@ function renderAccount(address, info, extras = {}) {
 
   if (type === "Wallet") {
     cards.push(renderTokens(extras.tokens, extras.tokenError));
-    cards.push(renderTransactions(extras.signatures, extras.sigError));
+    cards.push(renderTransactions(extras.signatures, extras.sigError, address));
   }
 
   els.result.hidden = false;
@@ -285,10 +311,12 @@ function renderTokens(tokens, error) {
   for (const item of tokens) {
     const info = item.account?.data?.parsed?.info;
     const amount = info?.tokenAmount;
+    const mint = info?.mint || "";
     card.append(
       el("div", { class: "token-row" }, [
         el("div", {}, [
-          el("div", { class: "mono", text: info?.mint || "Unknown mint" }),
+          el("div", { class: "token-name", text: mintLabel(mint) }),
+          el("div", { class: "mono", text: mint || "Unknown mint" }),
           el("div", { class: "muted", text: `ATA ${shortAddr(item.pubkey)}` }),
         ]),
         el("strong", { text: amount?.uiAmountString ?? formatUnits(amount?.amount, amount?.decimals) }),
@@ -298,7 +326,122 @@ function renderTokens(tokens, error) {
   return card;
 }
 
-function renderTransactions(signatures, error) {
+function renderTokenChangeList(changes, emptyText) {
+  if (!changes.length) {
+    return el("p", { class: "muted", text: emptyText });
+  }
+  const list = el("div", { class: "change-list" });
+  for (const change of changes) {
+    const deltaClass = BigInt(change.delta) > 0n ? "ok" : BigInt(change.delta) < 0n ? "fail" : "";
+    list.append(
+      el("div", { class: "change-row" }, [
+        el("div", {}, [
+          el("div", { class: "token-name", text: mintLabel(change.mint) }),
+          el("div", { class: "mono", text: change.mint }),
+          el("div", { class: "muted mono", text: change.owner }),
+        ]),
+        el("div", { class: "change-amt" }, [
+          el("strong", {
+            class: deltaClass,
+            text: formatSignedUnits(change.delta, change.decimals),
+          }),
+          el("div", {
+            class: "muted",
+            text: `${formatUnits(change.preAmount, change.decimals)} → ${formatUnits(change.postAmount, change.decimals)}`,
+          }),
+        ]),
+      ]),
+    );
+  }
+  return list;
+}
+
+function renderTxDetails(summary, wallet) {
+  if (summary.missing) {
+    return el("p", {
+      class: "banner error",
+      text: "Devnet RPC returned no transaction details for this signature.",
+    });
+  }
+
+  const wrap = el("div", { class: "tx-details" });
+  const feeText =
+    summary.fee == null
+      ? "—"
+      : `${formatInt(summary.fee)} lamports · ${formatSol(summary.fee)}`;
+  const payer = summary.feePayer || "—";
+  const payerNote = summary.feePaidByWallet ? "this wallet" : "another account";
+
+  wrap.append(
+    el("dl", { class: "kv" }, [
+      kv("Fee", feeText),
+      kv(
+        "Fee payer",
+        el("span", {}, [
+          el("span", { class: "mono", text: payer }),
+          el("span", { class: "muted", text: ` · ${payerNote}` }),
+        ]),
+      ),
+    ]),
+  );
+
+  if (summary.sol) {
+    wrap.append(
+      el("dl", { class: "kv" }, [
+        kv("SOL before", `${formatSol(summary.sol.pre)} · ${formatInt(summary.sol.pre)} lamports`),
+        kv("SOL after", `${formatSol(summary.sol.post)} · ${formatInt(summary.sol.post)} lamports`),
+        kv("SOL change", `${formatSignedSol(summary.sol.delta)} · ${formatInt(summary.sol.delta)} lamports`),
+      ]),
+    );
+  } else {
+    wrap.append(
+      el("p", {
+        class: "muted",
+        text: "This wallet is not in the transaction account list, so a SOL balance change is unavailable.",
+      }),
+    );
+  }
+
+  wrap.append(
+    el("p", { class: "section-title", text: "Token changes · this wallet" }),
+    renderTokenChangeList(
+      summary.walletTokenChanges,
+      "No token balance change for this wallet.",
+    ),
+    el("p", { class: "section-title", text: "Token changes · other wallets" }),
+    renderTokenChangeList(
+      summary.otherTokenChanges,
+      "No token balance change for other wallets.",
+    ),
+  );
+
+  if (summary.err) {
+    wrap.append(el("p", { class: "banner error", text: "This transaction failed on Devnet." }));
+  }
+
+  wrap.dataset.wallet = wallet;
+  return wrap;
+}
+
+async function loadTransactionDetails(signature) {
+  if (txDetailCache.has(signature)) return txDetailCache.get(signature);
+  if (txDetailInflight.has(signature)) return txDetailInflight.get(signature);
+
+  const pending = fetchTransaction(signature)
+    .then((tx) => {
+      txDetailCache.set(signature, tx);
+      txDetailInflight.delete(signature);
+      return tx;
+    })
+    .catch((error) => {
+      txDetailInflight.delete(signature);
+      throw error;
+    });
+  txDetailInflight.set(signature, pending);
+  return pending;
+}
+
+function renderTransactions(signatures, error, wallet) {
   const card = el("article", { class: "result-card" }, [
     el("p", { class: "section-title", text: "Recent Devnet transactions" }),
   ]);
@@ -313,14 +456,47 @@ function renderTransactions(signatures, error) {
   for (const item of signatures) {
     const ok = !item.err;
     const sig = item.signature;
-    const row = el("div", { class: "tx-row" }, [
-      el("div", {}, [
-        SIG_RE.test(sig)
-          ? link(explorerTx(sig), shortAddr(sig))
-          : el("span", { class: "mono", text: sig || "unknown signature" }),
-        el("div", { class: "muted", text: `${relativeTime(item.blockTime)} · slot ${formatInt(item.slot)}` }),
+    const details = el("div", { class: "tx-detail-panel hidden" });
+    const toggle = el("button", {
+      class: "btn ghost tx-toggle",
+      type: "button",
+      text: "Show details",
+    });
+
+    toggle.addEventListener("click", async () => {
+      const open = details.classList.contains("hidden");
+      if (!open) {
+        details.classList.add("hidden");
+        toggle.textContent = "Show details";
+        return;
+      }
+
+      details.classList.remove("hidden");
+      toggle.textContent = "Hide details";
+      details.replaceChildren(el("p", { class: "muted", text: "Loading transaction from Devnet RPC…" }));
+
+      try {
+        const tx = await loadTransactionDetails(sig);
+        details.replaceChildren(renderTxDetails(summarizeTransaction(tx, wallet), wallet));
+      } catch (err) {
+        const message =
+          err instanceof RpcError ? err.message : "Could not load transaction details from Devnet RPC.";
+        details.replaceChildren(el("p", { class: "banner error", text: message }));
+      }
+    });
+
+    const row = el("div", { class: "tx-item" }, [
+      el("div", { class: "tx-row" }, [
+        el("div", {}, [
+          SIG_RE.test(sig)
+            ? link(explorerTx(sig), shortAddr(sig))
+            : el("span", { class: "mono", text: sig || "unknown signature" }),
+          el("div", { class: "muted", text: `${relativeTime(item.blockTime)} · slot ${formatInt(item.slot)}` }),
+        ]),
+        el("strong", { class: ok ? "ok" : "fail", text: ok ? "Success" : "Failed" }),
       ]),
-      el("strong", { class: ok ? "ok" : "fail", text: ok ? "Success" : "Failed" }),
+      toggle,
+      details,
     ]);
     card.append(row);
   }
